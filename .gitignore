@@ -1,0 +1,20 @@
+# Тимчасові та згенеровані папки Unreal Engine
+Binaries/
+DerivedDataCache/
+Intermediate/
+Saved/
+Build/
+.idea/
+
+# Файли конфігурації рішень (для C++ проєктів)
+*.sln
+*.suo
+*.opensdf
+*.opendb
+*.sdf
+*.VC.db
+*.VC.opendb
+.vs/
+
+# Логи та системні файли
+*.log
