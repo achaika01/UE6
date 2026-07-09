@@ -13,6 +13,17 @@
 #include "MyProject2.h"
 #include "EnhancedInputSubsystems.h"
 #include "Engine/LocalPlayer.h"
+#include "TDMGameState.h"
+#include "WeaponBase.h"
+#include "Net/UnrealNetwork.h"
+#include "DrawDebugHelpers.h"
+
+static TAutoConsoleVariable<int32> CVarAutoStrafe(
+	TEXT("net.AutoStrafe"),
+	0,
+	TEXT("If 1, the character will automatically run right. Useful for solo testing.\n")
+	TEXT("0: Disable, 1: Enable"),
+	ECVF_Cheat);
 
 AMyProject2Character::AMyProject2Character()
 {
@@ -67,6 +78,9 @@ void AMyProject2Character::SetupPlayerInputComponent(UInputComponent* PlayerInpu
 
 		// Looking
 		EnhancedInputComponent->BindAction(LookAction, ETriggerEvent::Triggered, this, &AMyProject2Character::Look);
+
+		//Shooting
+		EnhancedInputComponent->BindAction(FireAction, ETriggerEvent::Started, this, &AMyProject2Character::Fire);
 	}
 	else
 	{
@@ -95,6 +109,59 @@ void AMyProject2Character::BeginPlay()
 
 	UE_LOG(LogTemp, Warning, TEXT("Character BeginPlay. Controller = %s"),
 		*GetNameSafe(GetController()));
+
+	if (HasAuthority()) {
+		GetWorld()->GetTimerManager().SetTimer(RecordTimerHandle, this, &AMyProject2Character::RecordHitboxSnapshot, 0.05, true);
+		
+		if (WeaponClass)
+		{
+			FActorSpawnParameters SpawnParams;
+			SpawnParams.Owner = this;
+			SpawnParams.Instigator = this;
+
+			EquippedWeapon = GetWorld()->SpawnActor<AWeaponBase>(WeaponClass, GetActorLocation(), GetActorRotation(), SpawnParams);
+
+			if (EquippedWeapon)
+			{
+
+				EquippedWeapon->AttachToComponent(GetMesh(), FAttachmentTransformRules::SnapToTargetNotIncludingScale, FName("hand_r"));
+			}
+		}
+	}
+}
+
+void AMyProject2Character::Tick(float DeltaSeconds)
+{
+	Super::Tick(DeltaSeconds);
+	//JUST FOR TESTING
+	if (HasAuthority() && IsLocallyControlled())
+	{
+		DoMove(0.15f, 0.0f);
+	}
+
+	// Draw a constant line from the camera to act as a crosshair
+	if (IsLocallyControlled() && FollowCamera)
+	{
+		FVector StartLoc = FollowCamera->GetComponentLocation();
+		FVector AimDir = FollowCamera->GetForwardVector();
+		FVector EndLoc = StartLoc + (AimDir * 100000.0f);
+		DrawDebugLine(GetWorld(), StartLoc, EndLoc, FColor::Green, false, -1.0f, 0, 1.0f);
+	}
+}
+
+void AMyProject2Character::RecordHitboxSnapshot() {
+	FHitboxSnapshot snapshot;
+	if (AGameStateBase* GameState = GetWorld()->GetGameState())
+	{
+		snapshot.time = GameState->GetServerWorldTimeSeconds();
+		snapshot.headHitbox = GetMesh()->GetSocketTransform(FName("head"));
+		snapshot.bodyHitbox = GetMesh()->GetSocketTransform(FName("spine_02"));
+		historySnapshots.Add(snapshot);
+
+		while (historySnapshots.Num() > 0 && GameState->GetServerWorldTimeSeconds() - historySnapshots[0].time > 1.0f) {
+			historySnapshots.RemoveAt(0);
+		}
+	}
 }
 
 void AMyProject2Character::Move(const FInputActionValue& Value)
@@ -155,4 +222,32 @@ void AMyProject2Character::DoJumpEnd()
 {
 	// signal the character to stop jumping
 	StopJumping();
+}
+
+void AMyProject2Character::Fire(const FInputActionValue& Value)
+{
+	UE_LOG(LogTemp, Warning, TEXT("Bang! Fire action triggered."));
+	float ClientTime = 0.0f;
+	if (AGameStateBase* GameState = GetWorld()->GetGameState())
+	{
+		ClientTime = GameState->GetServerWorldTimeSeconds();
+	}
+
+	FVector StartLoc = FollowCamera->GetComponentLocation();
+	FVector AimDir = FollowCamera->GetForwardVector();
+
+	if (EquippedWeapon)
+	{
+		EquippedWeapon->ServerFireWeapon(StartLoc, AimDir, ClientTime);
+	}
+	else
+	{
+		UE_LOG(LogTemp, Warning, TEXT("Cannot fire: No EquippedWeapon is set!"));
+	}
+}
+
+void AMyProject2Character::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
+{
+	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
+	DOREPLIFETIME(AMyProject2Character, EquippedWeapon);
 }

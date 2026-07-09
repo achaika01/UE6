@@ -105,8 +105,6 @@ void ATDMGameMode::BeginPlay() {
 }
 
 void ATDMGameMode::UpdateMatchTimer() {
-    UE_LOG(LogTemp, Warning, TEXT("Timer %f"),
-        GetGameState<ATDMGameState>()->RemainingMatchTime);
     ATDMGameState* TDMGameState = GetGameState<ATDMGameState>();
     if (!TDMGameState) return;
 
