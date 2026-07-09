@@ -8,6 +8,17 @@
 #include "InputMappingContext.h"
 #include "MyProject2Character.generated.h"
 
+
+USTRUCT(BlueprintType)
+struct FHitboxSnapshot
+{
+	GENERATED_BODY()
+
+	float time = 0.0f;
+	FTransform headHitbox;
+	FTransform bodyHitbox;
+};
+
 class USpringArmComponent;
 class UCameraComponent;
 class UInputAction;
@@ -53,16 +64,33 @@ protected:
 	UPROPERTY(EditAnywhere, Category="Input")
 	UInputAction* MouseLookAction;
 
+	/** Fire Input Action */
+	UPROPERTY(EditAnywhere, Category="Input")
+	UInputAction* FireAction;
+
+	UPROPERTY(EditAnywhere, Category = "Weapon")
+	TSubclassOf<class AWeaponBase> WeaponClass;
+
+	UPROPERTY(Replicated)
+	AWeaponBase* EquippedWeapon;
+
 public:
 
 	/** Constructor */
 	AMyProject2Character();	
 	virtual void BeginPlay() override;
+	virtual void Tick(float DeltaSeconds) override;
+	TArray<FHitboxSnapshot> historySnapshots;
+
+	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
 
 protected:
 
 	/** Initialize input action bindings */
 	virtual void SetupPlayerInputComponent(class UInputComponent* PlayerInputComponent) override;
+
+	void RecordHitboxSnapshot();
+	FTimerHandle RecordTimerHandle;
 
 protected:
 
@@ -71,6 +99,9 @@ protected:
 
 	/** Called for looking input */
 	void Look(const FInputActionValue& Value);
+
+	/** Called for fire input */
+	void Fire(const FInputActionValue& Value);
 
 public:
 
