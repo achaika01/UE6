@@ -133,11 +133,11 @@ void AMyProject2Character::BeginPlay()
 void AMyProject2Character::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
-	//JUST FOR TESTING
-	if (HasAuthority() && IsLocallyControlled())
-	{
-		DoMove(0.15f, 0.0f);
-	}
+	////JUST FOR TESTING
+	//if (HasAuthority() && IsLocallyControlled())
+	//{
+	//	DoMove(0.15f, 0.0f);
+	//}
 
 	// Draw a constant line from the camera to act as a crosshair
 	if (IsLocallyControlled() && FollowCamera)
