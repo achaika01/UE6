@@ -51,3 +51,19 @@ To easily test score replication and scoreboard UI updates without full weapon/d
   - If an opposing player is found, the server authoritatively increments their `Deaths` by 1.
   - All modified stats replicate back to all clients, dynamically triggering the multicast delegates to update the event-driven `WBP_Scoreboard` UI.
 
+---
+
+## Multiplayer Backend & Session Management
+
+**Backend Used:** 
+I used Steam via the Unreal Engine 5 Online Subsystem Steam.
+* **Why Steam?** Steam provides robust NAT punchthrough, global lobby discovery without needing to host a custom dedicated matchmaking server, and automatically handles complex peer-to-peer connection routing. 
+* **Implementation:** The session creation, finding, and joining logic was implemented entirely in Blueprints using the Advanced Sessions and Advanced Steam Sessions plugins.
+
+**Authentication Method:** 
+I utilized native Steam Authentication. The `OnlineSubsystemSteam` automatically handles authentication behind the scenes. When a player launches the game, they are authenticated via their active Steam Client. When joining a lobby, Steam automatically negotiates auth tickets and securely validates the player's unique Steam ID before allowing the connection.
+
+**Known Limitations:**
+1. **Spacewar App ID (480):** Because the project uses the public developer App ID 480, Steam often heavily restricts or region-locks lobby visibility based on the player's Steam Download Region. Players must be in the same download region (or manually change it in their Steam settings) to reliably see each other's sessions.
+2. **Listen Server Architecture:** The game uses a Listen Server model where the host acts as both a player and the server. This introduces a "host advantage" (zero latency for the host) and means the match ends instantly if the host disconnects, closes the game, or crashes.
+3. **No Cross-play:** The current networking configuration is strictly tied to the Steam ecosystem and does not support Epic Online Services (EOS), LAN fallback (when Steam is active), or console cross-play.
