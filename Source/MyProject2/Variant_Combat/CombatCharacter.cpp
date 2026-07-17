@@ -15,6 +15,10 @@
 #include "TimerManager.h"
 #include "Engine/LocalPlayer.h"
 #include "CombatPlayerController.h"
+#include "TDMPlayerController.h"
+#include "CombatActivatable.h"
+#include "MyProject2.h"
+#include "GameFramework/PlayerState.h"
 
 ACombatCharacter::ACombatCharacter()
 {
@@ -545,3 +549,129 @@ void ACombatCharacter::NotifyControllerChanged()
 	}
 }
 
+// Rate-limited Server RPCs 
+URateLimiterComponent* ACombatCharacter::GetRateLimiter() const
+{
+	if (ATDMPlayerController* PC = Cast<ATDMPlayerController>(GetController()))
+	{
+		return PC->RateLimiter;
+	}
+	return nullptr;
+}
+
+void ACombatCharacter::Server_RequestAttack_Implementation(bool bIsCharged)
+{
+	// 1. State Validation: Dead players cannot attack
+	if (CurrentHP <= 0.0f)
+	{
+		const FString PlayerName = GetController() && GetController()->GetPlayerState<APlayerState>()
+			? GetController()->GetPlayerState<APlayerState>()->GetPlayerName()
+			: TEXT("Unknown");
+		UE_LOG(LogAntiCheat, Warning, TEXT("Time: %.3f | Player: %s | Action: Server_RequestAttack | Reason: Invalid State (Character is dead)"), GetWorld()->GetTimeSeconds(), *PlayerName);
+		return;
+	}
+
+	// 2. Rate limit: burst of 5, sustained 3 attacks/sec
+	if (URateLimiterComponent* RL = GetRateLimiter())
+	{
+		if (!RL->ConsumeToken(FName("Attack"), 5.f, 3.f))
+		{
+			const FString PlayerName = GetController() && GetController()->GetPlayerState<APlayerState>()
+				? GetController()->GetPlayerState<APlayerState>()->GetPlayerName()
+				: TEXT("Unknown");
+
+			UE_LOG(LogAntiCheat, Warning, TEXT("Time: %.3f | Player: %s | Action: Server_RequestAttack | Reason: Rate Limit Exceeded (charged=%d)"), GetWorld()->GetTimeSeconds(), *PlayerName, bIsCharged ? 1 : 0);
+			return;
+		}
+	}
+
+	// Authoritative: execute the correct attack type on the server
+	if (bIsCharged)
+	{
+		ChargedAttack();
+	}
+	else
+	{
+		ComboAttack();
+	}
+}
+
+void ACombatCharacter::Server_RequestInteract_Implementation()
+{
+	// 1. State Validation: Dead players cannot interact
+	if (CurrentHP <= 0.0f)
+	{
+		const FString PlayerName = GetController() && GetController()->GetPlayerState<APlayerState>()
+			? GetController()->GetPlayerState<APlayerState>()->GetPlayerName()
+			: TEXT("Unknown");
+		UE_LOG(LogAntiCheat, Warning, TEXT("Time: %.3f | Player: %s | Action: Server_RequestInteract | Reason: Invalid State (Character is dead)"), GetWorld()->GetTimeSeconds(), *PlayerName);
+		return;
+	}
+
+	// 2. Rate limit: burst of 2, sustained 1 interaction/sec
+	if (URateLimiterComponent* RL = GetRateLimiter())
+	{
+		if (!RL->ConsumeToken(FName("Interact"), 2.f, 1.f))
+		{
+			const FString PlayerName = GetController() && GetController()->GetPlayerState<APlayerState>()
+				? GetController()->GetPlayerState<APlayerState>()->GetPlayerName()
+				: TEXT("Unknown");
+
+			UE_LOG(LogAntiCheat, Warning, TEXT("Time: %.3f | Player: %s | Action: Server_RequestInteract | Reason: Rate Limit Exceeded"), GetWorld()->GetTimeSeconds(), *PlayerName);
+			return;
+		}
+	}
+
+	// Authoritative: trace for activatable actors in front of the character
+	TArray<FHitResult> OutHits;
+	const FVector TraceStart = GetActorLocation();
+	const FVector TraceEnd   = TraceStart + GetActorForwardVector() * 200.f;
+
+	FCollisionObjectQueryParams ObjectParams;
+	ObjectParams.AddObjectTypesToQuery(ECC_WorldDynamic);
+
+	FCollisionShape Sphere;
+	Sphere.SetSphere(80.f);
+
+	FCollisionQueryParams QueryParams;
+	QueryParams.AddIgnoredActor(this);
+
+	if (GetWorld()->SweepMultiByObjectType(OutHits, TraceStart, TraceEnd, FQuat::Identity, ObjectParams, Sphere, QueryParams))
+	{
+		for (const FHitResult& Hit : OutHits)
+		{
+			if (ICombatActivatable* Activatable = Cast<ICombatActivatable>(Hit.GetActor()))
+			{
+				Activatable->ActivateInteraction(this);
+			}
+		}
+	}
+}
+
+void ACombatCharacter::Tick(float DeltaTime) 
+{
+	Super::Tick(DeltaTime);
+	if (HasAuthority())
+	{
+		FVector CurrentLocation = GetActorLocation();
+		float DistanceMoved = FVector::Dist2D(CurrentLocation, LastServerLocation);
+		float MaxAllowedDistance = GetCharacterMovement()->GetMaxSpeed() * DeltaTime * MaxWalkSpeedSafetyMargin;
+
+		if (LastServerLocation != FVector::ZeroVector && CurrentHP > 0.0f && !GetCharacterMovement()->bJustTeleported) 
+		{
+			if (DistanceMoved > MaxAllowedDistance) 
+			{
+				SetActorLocation(LastServerLocation);
+				
+				const FString PlayerName = GetController() && GetController()->GetPlayerState<APlayerState>()
+					? GetController()->GetPlayerState<APlayerState>()->GetPlayerName()
+					: TEXT("Unknown");
+
+				UE_LOG(LogAntiCheat, Warning, TEXT("Time: %.3f | Player: %s | Action: Movement Validation | Reason: Speedhack Detected (Diff: %.2f)"),
+					GetWorld()->GetTimeSeconds(), *PlayerName, DistanceMoved - MaxAllowedDistance);
+			}
+		}
+
+		LastServerLocation = GetActorLocation();
+	}
+}

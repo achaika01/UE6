@@ -7,6 +7,7 @@
 #include "CombatAttacker.h"
 #include "CombatDamageable.h"
 #include "Animation/AnimInstance.h"
+#include "RateLimiterComponent.h"
 #include "CombatCharacter.generated.h"
 
 class USpringArmComponent;
@@ -240,7 +241,14 @@ public:
 	UFUNCTION(BlueprintCallable, Category="Input")
 	virtual void DoChargedAttackEnd();
 
+	UFUNCTION(Server, Reliable)
+	void Server_RequestAttack(bool bIsCharged);
+
+	UFUNCTION(Server, Reliable)
+	void Server_RequestInteract();
+
 protected:
+	URateLimiterComponent* GetRateLimiter() const;
 
 	/** Resets the character's current HP to maximum */
 	void ResetHP();
@@ -254,6 +262,9 @@ protected:
 	/** Called from a delegate when the attack montage ends */
 	void AttackMontageEnded(UAnimMontage* Montage, bool bInterrupted);
 
+public:
+	/** Checks if the character is currently alive and able to act */
+	bool IsAlive() const { return CurrentHP > 0.0f; }
 	
 public:
 
@@ -324,6 +335,9 @@ protected:
 	/** Handles possessed initialization */
 	virtual void NotifyControllerChanged() override;
 
+	FVector LastServerLocation;
+	float MaxWalkSpeedSafetyMargin = 1.2f;
+
 public:
 
 	/** Returns CameraBoom subobject **/
@@ -331,4 +345,6 @@ public:
 
 	/** Returns FollowCamera subobject **/
 	FORCEINLINE class UCameraComponent* GetFollowCamera() const { return FollowCamera; }
+
+	virtual void Tick(float DeltaTime) override;
 };
